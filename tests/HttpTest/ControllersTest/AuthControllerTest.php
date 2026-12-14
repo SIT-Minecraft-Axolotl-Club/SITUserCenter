@@ -631,10 +631,14 @@ class AuthControllerTest extends TestCase
     public function testReset()
     {
         $user = User::factory()->create();
+
+        // the hash segment is part of the route, so the old shape is gone
+        $this->get('/auth/reset/'.$user->uid)->assertNotFound();
+
         $url = URL::temporarySignedRoute(
             'auth.reset',
             Carbon::now()->addHour(),
-            ['uid' => $user->uid],
+            ['uid' => $user->uid, 'hash' => hash('sha256', $user->password)],
             false
         );
         $this->get($url)->assertSuccessful();
@@ -642,7 +646,7 @@ class AuthControllerTest extends TestCase
         $url = URL::temporarySignedRoute(
             'auth.reset',
             Carbon::now()->addHour(),
-            ['uid' => $user->uid]
+            ['uid' => $user->uid, 'hash' => hash('sha256', $user->password)]
         );
         $this->get($url)->assertForbidden();
     }
@@ -652,15 +656,16 @@ class AuthControllerTest extends TestCase
         Event::fake();
 
         $user = User::factory()->create();
+        $hash = hash('sha256', $user->password);
         $url = URL::temporarySignedRoute(
             'auth.reset',
             Carbon::now()->addHour(),
-            ['uid' => $user->uid],
+            ['uid' => $user->uid, 'hash' => $hash],
             false
         );
 
         // invalid signature
-        $this->postJson(route('auth.reset', ['uid' => $user->uid]))
+        $this->postJson(route('auth.reset', ['uid' => $user->uid, 'hash' => $hash]))
             ->assertForbidden();
 
         // Should return a warning if `password` is empty
@@ -693,6 +698,25 @@ class AuthControllerTest extends TestCase
 
             return true;
         });
+    }
+
+    public function testResetLinkIsSingleUse()
+    {
+        $user = User::factory()->create();
+        $url = URL::temporarySignedRoute(
+            'auth.reset',
+            Carbon::now()->addHour(),
+            ['uid' => $user->uid, 'hash' => hash('sha256', $user->password)],
+            false
+        );
+
+        $this->get($url)->assertSuccessful();
+        $this->postJson($url, ['password' => 'new-password'])->assertJson(['code' => 0]);
+
+        // the link is bound to the hash of the password that was in place when
+        // it was issued, so it cannot be replayed once the password changed
+        $this->get($url)->assertForbidden();
+        $this->postJson($url, ['password' => 'other-password'])->assertForbidden();
     }
 
     public function testCaptcha()

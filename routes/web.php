@@ -27,8 +27,8 @@ Route::prefix('auth')->name('auth.')->group(function () {
         Route::get('forgot', 'AuthController@forgot')->name('forgot');
         Route::post('forgot', 'AuthController@handleForgot')->name('handle.forgot');
 
-        Route::get('reset/{uid}', 'AuthController@reset')->name('reset');
-        Route::post('reset/{uid}', 'AuthController@handleReset')->name('handle.reset');
+        Route::get('reset/{uid}/{hash}', 'AuthController@reset')->name('reset');
+        Route::post('reset/{uid}/{hash}', 'AuthController@handleReset')->name('handle.reset');
     });
 
     Route::post('logout', 'AuthController@logout')->name('logout')->middleware('authorize');

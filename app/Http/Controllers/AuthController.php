@@ -282,7 +282,7 @@ class AuthController extends Controller
         $url = URL::temporarySignedRoute(
             'auth.reset',
             Carbon::now()->addHour(),
-            ['uid' => $user->uid],
+            ['uid' => $user->uid, 'hash' => $this->resetHash($user)],
             false
         );
         try {
@@ -302,25 +302,51 @@ class AuthController extends Controller
 
     public function reset(Request $request, $uid)
     {
-        abort_unless($request->hasValidSignature(false), 403, trans('auth.reset.invalid'));
+        $user = $this->resolveResetUser($request, $uid);
 
-        return view('auth.reset')->with('user', User::find($uid));
+        return view('auth.reset')->with('user', $user);
     }
 
     public function handleReset(Dispatcher $dispatcher, Request $request, $uid)
     {
-        abort_unless($request->hasValidSignature(false), 403, trans('auth.reset.invalid'));
+        $user = $this->resolveResetUser($request, $uid);
 
         ['password' => $password] = $request->validate([
             'password' => 'required|min:8|max:32',
         ]);
-        $user = User::find($uid);
 
         $dispatcher->dispatch('auth.reset.before', [$user, $password]);
         $user->changePassword($password);
         $dispatcher->dispatch('auth.reset.after', [$user, $password]);
 
         return json(trans('auth.reset.success'), 0);
+    }
+
+    /**
+     * Resolve the account a password reset link was issued for, or reject it.
+     *
+     * The link is bound to the current password hash, so it stops working as
+     * soon as the password is changed: a reset link can be used only once, and
+     * a link captured from a mailbox cannot be replayed later.
+     */
+    protected function resolveResetUser(Request $request, $uid): User
+    {
+        $user = User::find($uid);
+
+        abort_unless(
+            $user !== null
+            && $request->hasValidSignature(false)
+            && hash_equals((string) $request->route('hash'), $this->resetHash($user)),
+            403,
+            trans('auth.reset.invalid')
+        );
+
+        return $user;
+    }
+
+    protected function resetHash(User $user): string
+    {
+        return hash('sha256', (string) $user->password);
     }
 
     public function captcha(\Gregwar\Captcha\CaptchaBuilder $builder)
