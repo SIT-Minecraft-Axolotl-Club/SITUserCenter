@@ -33,7 +33,7 @@ return [
     */
     'registry' => env(
         'PLUGINS_REGISTRY',
-        'https://bs-plugins.littleservice.cn/registry_{lang}.json'
+        'https://skin.sitmc.club/plugins-dist/registry_{lang}.json'
     ),
 
     /*
