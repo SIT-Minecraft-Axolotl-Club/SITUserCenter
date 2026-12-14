@@ -9,6 +9,15 @@ yarn
 Write-Host "Dependencies have been installed." -ForegroundColor Green
 ./tools/build.ps1
 
+# ---------------------------------------------------------------------------
+# A release archive must be installable from scratch.  Anything left in
+# storage/ by a previous local boot of this working tree (storage/install.lock,
+# compiled Twig/Blade views, .env, logs, PHPUnit leftovers) would ship as well
+# and make the deployed copy think it is already installed, so the wizard never
+# runs and every page fails with HTTP 500.  Strip it before archiving.
+# ---------------------------------------------------------------------------
+./tools/clean-runtime-state.ps1
+
 $zip = "blessing-skin-server-$current.zip"
 zip -9 -r $zip app bootstrap config database plugins public resources/lang resources/views resources/misc/textures routes storage vendor .env.example artisan LICENSE README.md README-zh.md index.html
 Write-Host "Zip archive is created." -ForegroundColor Green
