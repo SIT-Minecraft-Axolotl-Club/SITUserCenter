@@ -1,258 +1,210 @@
-# 从 Blessing Skin 6.0.2 升级到 6.0.3
+# 从 6.0.2 升级到 6.0.3
 
-本文适用于从 **上游原版 Blessing Skin 6.0.2** 升级到 **6.0.3** 的通用部署场景。
+**一句话：备份 → 用 6.0.3 的文件覆盖旧目录（保留 `.env` 和 `storage/`）→ 清掉旧缓存 → 打开网站。**
 
-6.0.3 保留上游 6.0.2 的功能集，并完成 Laravel 10 / PHP 8.3 兼容。它不依赖特定的面板、域名、目录或站点定制。
+不需要重装、不用改数据库、不用重新配置 Nginx。数据库迁移和版本号切换由程序在升级后的第一次访问时自动完成，通常一两分钟。
 
-## 一、版本与环境
+---
 
-- 原版本：Blessing Skin 6.0.2
-- 新版本：6.0.3
-- 框架：Laravel 10
-- PHP：8.3
-- 数据库：MySQL 8 / MariaDB 10.6+
-- Web 服务器：Nginx 或 Apache
+## 升级到底改了什么
 
-PHP 扩展至少需要：
+- 框架升级到 Laravel 10，兼容 PHP 8.3（最低 8.1）
+- 数据库层面：相对上游 6.0.2 只多一个设置项（`max_texture_width`），**表结构不变**
+- 移除了 SIT 定制功能（活动、Eduroam/OA 登录、实名认证、`auth-only` 账户、Janus），见文末附录 A
 
-```text
-openssl, pdo, pdo_mysql, mbstring, tokenizer, ctype, json,
-fileinfo, zip, gd, imagick, curl, xml, intl
-```
+所以升级动作本质上就是"换代码 + 清缓存"，其它都是常规操作。
 
-本文命令里的变量请按实际环境修改：
+## 适用场景
 
-```bash
-OLD=/var/www/blessing-skin
-NEW=/var/www/blessing-skin-6.0.3
-WEB_USER=www-data
-PHP=/usr/bin/php8.3
-```
+| 你的情况 | 做法 |
+|---|---|
+| 上游 Blessing Skin 6.0.2 → 6.0.3 | 按下面的标准流程 |
+| SIT 定制版 6.0.2 → 6.0.3 | 标准流程 + 附录 A |
+| 5.x 或更早版本 | 先升到 6.0.2，再按本文升级 |
 
-- Debian/Ubuntu 的 Web 用户通常是 `www-data`
-- CentOS/宝塔面板通常是 `www`
-- PHP 路径以 `php -v` 和面板实际路径为准
+环境要求：
 
-## 二、升级前备份
+- PHP 8.1 及以上（推荐 8.3）
+- PHP 扩展：`pdo`、`openssl`、`gd`、`mbstring`、`tokenizer`、`ctype`、`xml`、`json`、`fileinfo`、`zip`、`imagick`
+- MySQL 8 / MariaDB 10.6+
+- 发布包已经带 `vendor/`、`public/app/`，**不需要** `composer install`，也**不需要**前端构建
 
-先备份旧站和数据库：
+下文命令里的变量请换成你的实际值：
 
 ```bash
-tar -czf blessing-skin-6.0.2-backup-$(date +%F).tar.gz \
-  "$OLD" \
-  --exclude="$OLD/vendor" \
-  --exclude="$OLD/node_modules"
-
-mysqldump -u DB_USER -p DB_NAME > blessing-skin-$(date +%F).sql
+SITE=/www/wwwroot/bs                                             # 站点根目录（有 artisan 的那一层）
+WEB_USER=www                                                     # Debian/Ubuntu 一般是 www-data，宝塔/CentOS 一般是 www
+PKG=/tmp/SITUserCenter-6.0.3-php83.tar.gz                        # 新版本的包
+DB_USER=root; DB_NAME=blessingskin                               # 数据库账号/库名
 ```
 
-至少确认以下内容有备份：
+---
 
-- `.env`
-- `storage/textures/`
-- `storage/oauth-private.key`
-- `storage/oauth-public.key`
-- `storage/install.lock`
-- `plugins/`
-- `public/plugins/`
-- 数据库
-
-不要在没有数据库备份的情况下执行 `migrate`。
-
-## 三、部署 6.0.3 到新目录
-
-不要直接覆盖旧目录。先解压到新目录：
+## 第 1 步：备份（必须）
 
 ```bash
-mkdir -p "$NEW"
-tar -xzf SITUserCenter-6.0.3-php83.tar.gz -C "$NEW"
+cd "$SITE"
+tar -czf /tmp/bs-6.0.2-site.tar.gz .          # 连同 .env、storage、plugins 一起打包
+mysqldump -u "$DB_USER" -p "$DB_NAME" > /tmp/bs-6.0.2-db.sql
 ```
 
-如果使用 zip 包：
+皮肤文件在 `storage/textures/`，可能比较大；磁盘紧张时至少保证 **`.env`、`storage/`、`plugins/` 和数据库** 有备份。
+
+> 没有数据库备份不要往下做。
+
+## 第 2 步：用 6.0.3 的文件覆盖
+
+先把新包解压到临时目录：
 
 ```bash
-unzip SITUserCenter-6.0.3-php83.zip -d "$NEW"
+mkdir -p /tmp/bs603
+tar -xzf "$PKG" -C /tmp/bs603
+# 用 zip 包的话：unzip -o SITUserCenter-6.0.3-php83.zip -d /tmp/bs603
 ```
 
-复制旧站运行数据：
+再覆盖到站点目录，保留自己的 `.env`、皮肤、插件：
 
 ```bash
-cp -a "$OLD/.env" "$NEW/.env"
-rsync -a "$OLD/storage/textures/" "$NEW/storage/textures/"
-cp -a "$OLD/storage/oauth-private.key" "$NEW/storage/" 2>/dev/null || true
-cp -a "$OLD/storage/oauth-public.key" "$NEW/storage/" 2>/dev/null || true
-cp -a "$OLD/storage/install.lock" "$NEW/storage/" 2>/dev/null || true
+rsync -a --delete \
+  --exclude '.env' \
+  --exclude 'storage/' \
+  --exclude 'plugins/' \
+  --exclude 'public/plugins/' \
+  --exclude 'public/lang/' \
+  /tmp/bs603/ "$SITE/"
 ```
 
-插件按需复制：
+没有 `rsync` 就直接解压覆盖，效果一样：
 
 ```bash
-rsync -a "$OLD/plugins/" "$NEW/plugins/"
-rsync -a "$OLD/public/plugins/" "$NEW/public/plugins/" 2>/dev/null || true
+cd "$SITE"
+tar -xzf "$PKG"
 ```
 
-> 6.0.3 使用 Laravel 10，旧版 6.0.2 插件不一定兼容。复制插件后要逐个测试；不兼容的插件先停用。
+直接覆盖也能用：包里没有 `.env`，`storage/` 只有 `.gitignore` 占位文件，你的用户数据不会被冲掉。区别只是 6.0.2 里多出来的旧文件会留在原地（一般无害，见"出问题怎么办"）。
 
-## 四、配置 .env
-
-新目录的 `.env` 来自旧站，重点检查：
-
-```dotenv
-APP_ENV=production
-APP_DEBUG=false
-APP_URL=https://你的域名
-DB_CONNECTION=mysql
-DB_HOST=127.0.0.1
-DB_PORT=3306
-DB_DATABASE=你的库名
-DB_USERNAME=你的用户
-DB_PASSWORD=你的密码
-```
-
-以下值必须保留旧站的，不能重新生成：
-
-- `APP_KEY`
-- `PWD_METHOD`
-- `SALT`
-- `PASSPORT_PRIVATE_KEY` / `PASSPORT_PUBLIC_KEY`（如果写在 `.env`）
-
-否则已有用户可能无法登录，OAuth token 也会失效。
-
-## 五、权限和目录
+## 第 3 步：清掉旧缓存（关键）
 
 ```bash
-cd "$NEW"
-
-mkdir -p storage/framework/cache/data \
-         storage/framework/sessions \
-         storage/framework/views \
-         storage/logs
-
-chown -R "$WEB_USER":"$WEB_USER" \
-  storage bootstrap/cache plugins public/lang public/plugins
-chmod -R ug+rwX \
-  storage bootstrap/cache plugins public/lang public/plugins
-chmod 640 .env
+cd "$SITE"
+rm -f bootstrap/cache/*.php storage/options.php
+rm -rf storage/framework/views/*
 ```
 
-如果 `public/lang` 或 `public/plugins` 不存在，可以忽略对应的 chown/chmod 报错。
+| 清的是什么 | 不清会怎样 |
+|---|---|
+| `bootstrap/cache/*.php` | 旧版本的配置/路由/服务缓存，可能加载到 6.0.3 已删除的类，直接 500 |
+| `storage/options.php` | 旧版本的站点设置缓存，程序会一直以为还是 6.0.2，每次访问都重新"升级" |
+| `storage/framework/views/` | 旧版本编译后的模板 |
 
-## 六、数据库迁移和缓存
-
-先确认 `storage/install.lock` 存在：
+## 第 4 步：修权限
 
 ```bash
-touch storage/install.lock
+chown -R "$WEB_USER":"$WEB_USER" storage bootstrap/cache plugins public/lang public/plugins
+chmod -R ug+rwX storage bootstrap/cache plugins public/lang public/plugins
 ```
 
-然后执行：
+`public/lang`、`public/plugins` 不存在时忽略对应报错即可。
+
+## 第 5 步：打开网站，让它自己升级
+
+浏览器访问站点首页。**第一次访问会自动完成**：
+
+1. `php artisan migrate` —— 补上 6.0.3 的数据库变更
+2. 把设置里的版本号写成 `6.0.3`
+3. 清空模板缓存
+4. 重写 `storage/install.lock`
+
+只要首页正常显示、没有跳转到 `/setup`，升级就完成了。第一次访问可能比平时慢几秒，属正常。
+
+也可以用命令行做同样的事（适合迁移较慢、网页超时的情况）：
 
 ```bash
-$PHP artisan config:clear
-$PHP artisan migrate --force
-
-# 旧站的 options 缓存可能导致新版本读到旧版本号
-rm -f storage/options.php
-
-$PHP artisan config:cache
-$PHP artisan route:cache
-$PHP artisan view:cache
+cd "$SITE"
+php artisan update
 ```
 
-如果 `route:cache` 因旧插件失败，先停用该插件，再执行：
+---
+
+## 升级后检查（约 1 分钟）
+
+- 首页 200，页面里的版本号是 6.0.3
+- 登录页、注册页 200，能正常登录
+- `/skinlib` 正常，皮肤/披风/头像都能显示
+- `/admin` 能进
+- `storage/logs/laravel.log` 没有新的报错
+
+想确认数据库里的版本号：
 
 ```bash
-$PHP artisan route:clear
+mysql -u "$DB_USER" -p "$DB_NAME" \
+  -e "SELECT option_name, option_value FROM 表前缀options WHERE option_name='version';"
+# 应为 6.0.3
 ```
 
-如果 `view:cache` 报目录不存在：
+---
+
+## 出问题怎么办
+
+| 现象 | 原因与处理 |
+|---|---|
+| 全站 500 | 看 `storage/logs/laravel.log`。最常见原因：没删 `bootstrap/cache/*.php`；PHP 版本低于 8.1；缺 `imagick` 扩展 |
+| 一直跳 `/setup` 或提示未安装 | 缺 `storage/install.lock`：`touch storage/install.lock` |
+| 每次访问都很慢、日志里反复出现升级记录 | 旧站的 `storage/options.php` 没删掉 |
+| 某个插件报错、后台打不开 | 旧插件不兼容 Laravel 10：`php artisan plugin:disable 插件名`，再 `php artisan route:clear` |
+| 用户登录不了 | `.env` 里的 `APP_KEY` 被改过或重新生成过，恢复旧 `.env`。**不要执行 `key:generate`** |
+| 头像/皮肤 404 | `storage/textures/` 没复制过来，或 `storage/` 权限不对 |
+| 6.0.2 的旧文件残留要紧吗 | 一般不要紧（不会被路由到）。介意的话用第 2 步的 `rsync --delete` 方式覆盖 |
+
+## 回滚
+
+1. 解压备份覆盖回站点目录：`tar -xzf /tmp/bs-6.0.2-site.tar.gz -C "$SITE"`
+2. 恢复数据库：`mysql -u "$DB_USER" -p "$DB_NAME" < /tmp/bs-6.0.2-db.sql`
+3. 重载 PHP-FPM / Web 服务器
+
+旧目录和数据库备份确认新版稳定后再删。
+
+---
+
+## 附录 A：从 SIT 定制版 6.0.2 升级
+
+6.0.3 移除了这些 SIT 定制功能：活动（创建/报名/签到/导出）、Eduroam 登录、OA 登录、实名认证、`auth-only` 认证账户、Janus 独立 Node 应用。
+
+- 这些功能留下的数据表/字段可以保留，不影响使用；想清理可以自行 `DROP`
+- 只用 OA / Eduroam 登录、没有站内密码的账户，升级后登录不了，需要管理员在后台重置密码，或让用户走"忘记密码"
+- Janus 是独立服务，升级后可以停掉
+- 旧的 SIT 插件如果不兼容，按上表用 `plugin:disable` 停用
+
+## 附录 B：不动老站，部署到新目录再切换
 
 ```bash
-mkdir -p resources/views/overrides
-$PHP artisan view:cache
+mkdir -p /www/wwwroot/bs603
+tar -xzf "$PKG" -C /www/wwwroot/bs603
+
+cp -a "$SITE/.env" /www/wwwroot/bs603/
+rsync -a "$SITE/storage/" /www/wwwroot/bs603/storage/
+rsync -a "$SITE/plugins/" /www/wwwroot/bs603/plugins/
+rsync -a "$SITE/public/plugins/" /www/wwwroot/bs603/public/plugins/ 2>/dev/null || true
 ```
 
-不要默认启用 `options:cache`，它会冻结后台设置。
+然后按第 3、4 步清理并修权限（路径换成新目录），再把 Nginx/Apache 的站点根目录指到 `/www/wwwroot/bs603/public` 并重载。确认没问题后再删旧目录；出问题把根目录指回去就行。
 
-## 七、切换 Web 根目录
+## 附录 C：可选性能缓存
 
-### Nginx
-
-把站点 `root` 指向新目录的 `public`：
-
-```nginx
-root /var/www/blessing-skin-6.0.3/public;
-index index.php index.html;
-
-location / {
-    try_files $uri $uri/ /index.php?$query_string;
-}
-```
-
-检查并重载：
+插件全部确认兼容之后再做（**升级过程中不要开**）：
 
 ```bash
-nginx -t
-systemctl reload nginx
+php artisan config:cache
+php artisan route:cache
+php artisan view:cache
 ```
 
-### Apache
+注意：之后每次启用/停用插件都要重新执行一遍，否则插件路由不生效。
 
-把 `DocumentRoot` 指向：
-
-```text
-/var/www/blessing-skin-6.0.3/public
-```
-
-确认 `AllowOverride All` 已开启，然后重启 Apache。
-
-### PHP-FPM
-
-```bash
-systemctl restart php8.3-fpm
-```
-
-宝塔环境通常对应：
-
-```bash
-systemctl restart php-fpm-83
-```
-
-## 八、升级后检查
-
-- 首页返回 200
-- `/auth/login` 返回 200
-- `/auth/register` 返回 200
-- `/skinlib` 返回 200
-- `/user` 登录后正常
-- 上传皮肤、预览、头像正常
-- `/admin` 管理员可访问
-- `storage/logs/laravel.log` 没有持续报错
-
-如果出现 500，先看：
-
-```bash
-tail -n 100 storage/logs/laravel.log
-```
-
-## 九、回滚
-
-旧目录和数据库备份不要立即删除。如果新版有问题：
-
-1. 将 Web 根目录切回旧目录
-2. 恢复旧数据库备份
-3. 重启 PHP-FPM 和 Web 服务器
-
-## 十、注意事项
-
-1. 6.0.3 是 Laravel 10 版本，旧 6.0.2 插件需要确认兼容性。
-2. 发布包已经包含 `vendor`、`public/app`、`resources/views/assets`，正常部署不需要再执行 `composer install` 或前端构建。
-3. 如果从源码部署，执行：
+## 附录 D：从源码部署
 
 ```bash
 composer install --no-dev --optimize-autoloader
 ```
 
-4. 不要运行 `key:generate` 或 `passport:keys` 来“修复”已有站点。
-5. `storage/install.lock` 决定程序是否认为已安装；旧站迁移时一定要带上。
-6. 旧站如果有自定义路由、控制器或视图，不要直接覆盖到 6.0.3 的 `app/`、`routes/`、`resources/views/`，否则可能重新引入不兼容代码。
+然后同样执行第 3～5 步。
