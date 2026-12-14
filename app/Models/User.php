@@ -75,6 +75,15 @@ class User extends Authenticatable
         return $this->permission >= static::ADMIN;
     }
 
+    /**
+     * Expose the admin flag as an attribute, so templates can use `user.admin`
+     * (Twig no longer falls back to isAdmin() for magic attributes on models).
+     */
+    public function getAdminAttribute(): bool
+    {
+        return $this->isAdmin();
+    }
+
     public function closet()
     {
         return $this->belongsToMany(Texture::class, 'user_closet')->withPivot('item_name');
