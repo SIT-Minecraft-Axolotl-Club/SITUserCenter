@@ -50,9 +50,11 @@
 ## 校验
 
 ```text
-SHA256 (zip):    4B5DF95422A3613B6060B9E89FCE4A48A99FD4146F27CD74EA7D883C003D6EFE
-SHA256 (tar.gz): 55E12EE6021FC1C0E285DB7F2F4F209A93DE038B179F93BFFA48D060382E7455
+SHA256 (zip):    F361632BE1114F83C2B3525CCD4E873BBD082289E235360B556EF9EA780ED275
+SHA256 (tar.gz): 7A24D96F41BA9BA0FD034DA584C5CE7904985211A5E0CB4CA3B8D69392C4DB5B
 ```
+
+> **2026-12-14 二次修正**：当晚首次上传的 6.0.3 包漏了 `resources/views/assets/*.twig`（5 个由 webpack 生成、被 `.gitignore` 排除的模板），导致安装向导和全站页面 `<head>` 里没有任何 `<link>`/`<script>`，站点变成裸 HTML。已补入这 5 个文件并修复 `bootstrap/cache/.gitignore` 被误删的问题，文件数 7898 → 7904，上面的 SHA256 已同步更新。**下载过旧包的请重新下载。**
 
 发布前对**从发布包解压出来的站点**做过以下验证（不是对源码目录）：
 
@@ -61,8 +63,9 @@ SHA256 (tar.gz): 55E12EE6021FC1C0E285DB7F2F4F209A93DE038B179F93BFFA48D060382E745
 3. 密码重置链接：可打开（200）、可重置一次（`code: 0`）、之后同一链接 403（两次）。
 4. 多语言回退：`?lang=zh_CN.name`、`?lang=zh_CN.short_name`、`?lang=ru`、`?lang=en_US` 均 200。
 5. 未签名验证链接 403；`public/app` 静态资源 200。
-6. 插件市场（`/admin/plugins/market/list`）从 `skin.sitmc.club` 拉到 45 个插件，`dist` 地址指向该镜像。
-7. 整个过程 `storage/logs/` 没有生成任何日志文件，即没有错误也没有弃用告警。
+6. 页面 `<head>` 里确实输出了 `/app/spectre.*.css`（安装向导）与 `/app/style.*.css`、`/app/app.*.js`（站点），并且这些资源都是 200。
+7. 插件市场（`/admin/plugins/market/list`）从 `skin.sitmc.club` 拉到 45 个插件，`dist` 地址指向该镜像。
+8. 整个过程 `storage/logs/` 没有生成任何日志文件，即没有错误也没有弃用告警。
 
 ## 已知事项
 
