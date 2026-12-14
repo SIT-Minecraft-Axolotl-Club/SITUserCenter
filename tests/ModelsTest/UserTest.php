@@ -17,6 +17,13 @@ class UserTest extends TestCase
         $this->assertEquals($player->name, $user->player_name);
     }
 
+    public function testGetAdminAttribute()
+    {
+        $this->assertFalse(User::factory()->create()->admin);
+        $this->assertTrue(User::factory()->admin()->create()->admin);
+        $this->assertTrue(User::factory()->superAdmin()->create()->admin);
+    }
+
     public function testSetPlayerNameAttribute()
     {
         $user = User::factory()->create();
