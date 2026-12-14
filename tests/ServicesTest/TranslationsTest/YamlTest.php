@@ -26,4 +26,14 @@ class YamlTest extends TestCase
         $this->app->make(Yaml::class)->parse($path);
         $this->app->make(Yaml::class)->parse($path);
     }
+
+    public function testParseMissingFile()
+    {
+        $this->mock(Repository::class);
+
+        $this->assertSame(
+            [],
+            $this->app->make(Yaml::class)->parse(resource_path('lang/en/missing.yml')),
+        );
+    }
 }

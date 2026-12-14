@@ -33,4 +33,33 @@ class SetAppLocaleTest extends TestCase
 
         app()->setLocale('en');
     }
+
+    public function testUpdateUserLocaleResolvesAlias()
+    {
+        $user = User::factory()->create();
+
+        $this->get('/?lang=en_US');
+        $this->actingAs($user);
+
+        $this->assertEquals('en', $user->fresh()->locale);
+    }
+
+    public function testUnknownLocaleIsNotPersisted()
+    {
+        $user = User::factory()->create();
+
+        $this->get('/?lang=zh_CN.name');
+        $this->actingAs($user);
+
+        $this->assertNull($user->fresh()->locale);
+    }
+
+    public function testUnknownLocaleDoesNotBreakThePage()
+    {
+        // Before validation, "zh_CN.name" passed Arr::has() as a dot path and
+        // every page render of the affected account failed in filemtime().
+        $this->get('/?lang=zh_CN.name')->assertOk();
+        $this->get('/?lang=de_DE')->assertOk();
+        $this->get('/?lang=ru')->assertOk();
+    }
 }
